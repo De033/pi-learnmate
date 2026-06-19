@@ -15,7 +15,7 @@
 | Python ≥3.12 | 后端 API | https://python.org |
 | Node.js ≥18 | pi agent 运行时 | https://nodejs.org |
 | uv (Python 包管理器) | 管理 Python 依赖 | `pip install uv` |
-| Anthropic API Key | pi agent LLM | https://console.anthropic.com |
+| LLM API Key | pi agent 对话 (支持 OpenAI / Anthropic / Google 等) | 任一厂商 |
 | Tavily API Key (可选) | 联网搜索 | https://tavily.com |
 
 ## 快速启动
@@ -26,7 +26,7 @@
 # 或 Linux / macOS / Git Bash
 bash setup.sh
 
-# 编辑 .env，填入 ANTHROPIC_API_KEY (必需) 和 TAVILY_API_KEY (可选)
+# 编辑 .env，填入 LLM API Key (必需) 和 TAVILY_API_KEY (可选)
 
 # 启动
 uv run python start.py
@@ -167,10 +167,13 @@ pi_learnmate/
 
 | 变量 | 必需 | 默认值 | 说明 |
 |------|------|--------|------|
-| `ANTHROPIC_API_KEY` | ✅ | — | pi agent LLM |
+| `ANTHROPIC_API_KEY` | ✅¹ | — | pi agent LLM (Anthropic) |
+| `OPENAI_API_KEY` | ✅¹ | — | pi agent LLM (OpenAI) |
 | `TAVILY_API_KEY` | — | — | 联网搜索 (不设则仅本地 wiki) |
 | `LEARNMATE_PORT` | — | 8899 | API 监听端口 |
 | `LEARNMATE_DATA` | — | `~/.learnmate` | 数据存储目录 |
+
+¹ 任选其一即可，pi 支持多厂商。
 
 在 `.env` 文件中设置，`start.py` 自动加载。
 
