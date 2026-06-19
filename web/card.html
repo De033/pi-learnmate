@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>阅读 — LearnMate</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="topnav">
+  <span class="topnav-brand">LearnMate</span>
+  <a href="card.html" class="active">阅读</a>
+  <a href="review.html">复习</a>
+</nav>
+<div class="layout">
+  <div class="main-col" id="main"><div class="loading">加载中…</div></div>
+  <aside class="side-col">
+    <h4>制作卡片</h4>
+    <input id="card-q" style="width:100%;padding:.3rem;font:inherit;font-size:.8rem;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:.3rem" placeholder="问题（一句话）">
+    <input id="card-a" style="width:100%;padding:.3rem;font:inherit;font-size:.8rem;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:.3rem" placeholder="答案（一句话）">
+    <button class="btn sm" onclick="addCard()" style="width:100%">加入复习队列</button>
+  </aside>
+</div>
+<script>
+var API=location.origin,p=new URLSearchParams(location.search),fn=p.get('file'),main=document.getElementById('main');
+init();
+function init(){fn?loadArticle(fn):loadList()}
+
+// ── fetch helper ──
+function apiFetch(url, opts) {
+  opts = opts || {};
+  var timeout = opts.timeout || 10000;
+  var ctrl = new AbortController();
+  var timer = setTimeout(function(){ctrl.abort()}, timeout);
+  var fetchOpts = {signal: ctrl.signal};
+  if (opts.method) fetchOpts.method = opts.method;
+  if (opts.body) fetchOpts.body = opts.body;
+  if (opts.headers) fetchOpts.headers = opts.headers;
+  return fetch(url, fetchOpts).then(function(r){
+    clearTimeout(timer);
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    return opts.raw ? r : r.json();
+  }).catch(function(e){
+    clearTimeout(timer);
+    if (e.name === 'AbortError') throw new Error('请求超时，请检查 API 是否运行');
+    throw e;
+  });
+}
+
+function showError(el, e) {
+  el.innerHTML = '<div class="error-message">加载失败: '+esc(e.message)+'<br><a href="#" onclick="location.reload()">重试</a></div>';
+}
+
+function loadList(){
+  apiFetch(API+'/materials').then(function(d){
+    var items=d.items||[],html='<h1>资料库</h1><p class="muted mb">'+d.total+' 篇</p>';
+    items.forEach(function(m){
+      html+='<div class="card">'+
+        '<strong>'+esc(m.title)+'</strong> <span class="muted">'+esc(formatSize(m.size))+'</span>'+
+        '<p class="muted" style="margin-top:.2rem">'+esc(m.preview.slice(0,100))+'</p>'+
+        '<a href="?file='+encodeURIComponent(m.filename)+'" class="btn sm mt">阅读</a></div>';
+    });
+    if (!items.length) html='<p class="muted">还没有资料。在终端提问，agent 会生成。</p>';
+    main.innerHTML=html;
+  }).catch(function(e){showError(main, e)});
+}
+
+function loadArticle(fn){
+  var url=API+'/card/'+encodeURIComponent(fn);
+  main.innerHTML='<a href="?" class="btn btn-outline mb">← 返回</a>'+
+    '<iframe src="'+url+'" style="width:100%;height:80vh;border:none;background:var(--surface);border-radius:var(--radius)" onerror="this.outerHTML=\'<p class=error-message>资料加载失败</p>\'"></iframe>';
+}
+
+function addCard(){
+  var q=document.getElementById('card-q').value.trim(),a=document.getElementById('card-a').value.trim();
+  if (!q||!a){alert('请填写问题和答案');return}
+  apiFetch(API+'/cards',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({concept_id:fn||'general',question:q,answer:a,source_article_id:fn||'',source_block:''})
+  }).then(function(){
+    alert('卡片已加入复习队列！');document.getElementById('card-q').value=document.getElementById('card-a').value='';
+  }).catch(function(e){alert('创建失败: '+e.message)});
+}
+
+function formatSize(bytes){return bytes<1024?bytes+'B':bytes<1048576?(bytes/1024).toFixed(1)+'KB':(bytes/1048576).toFixed(1)+'MB'}
+function esc(s){var d=document.createElement('div');d.textContent=String(s);return d.innerHTML}
+</script>
+</body>
+</html>

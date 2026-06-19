@@ -1,0 +1,17 @@
+{
+  "name": "pi-learnmate",
+  "version": "0.1.0",
+  "description": "LearnMate — AI 自适应学习助手，基于 pi agent 框架",
+  "keywords": ["pi-package"],
+  "scripts": {
+    "start": "python start.py"
+  },
+  "pi": {
+    "extensions": ["./extensions"],
+    "skills": ["./skills"]
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}

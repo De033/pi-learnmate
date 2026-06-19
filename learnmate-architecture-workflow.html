@@ -1,0 +1,333 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>LearnMate 系统架构与工作流程：编排者模式驱动的自适应学习系统</title>
+<script>MathJax={tex:{inlineMath:[['$','$'],['\\(','\\)']],displayMath:[['$$','$$'],['\\[','\\]']]}}</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>body{font-family:system-ui;max-width:800px;margin:2rem auto;padding:1rem;line-height:1.8;color:#2C2C2C;background:#FAF8F3}
+h1{font-family:'LXGW WenKai',serif;border-bottom:2px solid #D4C5B0;padding-bottom:.5rem}
+h2{font-family:'LXGW WenKai',serif;margin-top:2rem;color:#8C7260;border-left:4px solid #D4C5B0;padding-left:.75rem}
+h3{color:#6B5B4E;margin-top:1.5rem}
+section{margin:1.5rem 0;padding:1.2rem 1.5rem;background:#fff;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+pre{background:#F3F0EA;padding:.8rem;border-radius:4px;overflow-x:auto;font-size:.9rem}
+code{background:#F3F0EA;padding:.15rem .4rem;border-radius:3px;font-size:.9rem}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:1rem 0}
+th,td{border:1px solid #D4C5B0;padding:.5rem .75rem;text-align:left}
+th{background:#F3F0EA;font-weight:600}
+blockquote{margin:1rem 0;padding:.5rem 1rem;border-left:4px solid #C4A88A;background:#F9F6F0;color:#5A4A3C}
+.flow-box{background:#F3F0EA;border:1px solid #D4C5B0;border-radius:4px;padding:.5rem 1rem;margin:.3rem 0;font-family:monospace;font-size:.9rem}
+.arrow{text-align:center;color:#8C7260;margin:.1rem 0}
+.tag{display:inline-block;background:#E8DFD4;color:#6B5B4E;padding:.1rem .5rem;border-radius:3px;font-size:.8rem;margin:.15rem}
+.footnote{font-size:.85rem;color:#8C7260;border-top:1px solid #D4C5B0;margin-top:2rem;padding-top:.5rem}</style></head><body>
+<article>
+<h1>LearnMate 系统架构与工作流程：编排者模式驱动的自适应学习</h1>
+
+<section>
+<h2>1. 背景与直觉</h2>
+
+<p><strong>LearnMate</strong> 是一个基于 <strong>pi agent 框架</strong> 的 AI 自适应学习系统。它的目标是回答这个问题：<em>"如何让 AI 不只回答问题，而是真正帮助学生构建长期记忆？"</em></p>
+
+<p>传统的 AI 问答机器人有一个根本缺陷：<strong>每一次对话都是孤立的</strong>。学生问一个问题，AI 给出答案，然后——知识就消失了。下次想复习时，没有任何机制能追踪"我学过什么"、"我记住多少"、"什么时候该复习"。LearnMate 的设计出发点正是解决这个断裂。</p>
+
+<h3>为什么不是传统的单体 Agent？</h3>
+
+<p>假设我们让一个单一 Agent 同时负责搜索知识、撰写文章、生成闪卡、调度复习——这个 Agent 的上下文窗口会被迅速撑爆，工具权限难以隔离（搜索 Agent 不需要写数据库的权限），而且当 Agent 在后台写长文章时，学生只能干等。</p>
+
+<p>LearnMate 采用的 <strong>编排者模式（Orchestrator Pattern）</strong> 正是为此而生：</p>
+
+<blockquote>
+<p><strong>编排者</strong> 是一个轻量级的调度实体，它的职责是"知道谁该做什么"，而不是"自己做所有事"。收到学生消息 → 判断意图 → <code>spawn</code> 合适的子 Agent 或调用工具 → 提炼结果回复。</p>
+</blockquote>
+
+<p>这个模式在分布式系统（如 Kubernetes 的 Controller）和微服务架构（如 AWS Step Functions）中早已成熟。LearnMate 将其引入 AI 学习系统，获得了三个关键优势：</p>
+
+<ul>
+<li><strong>隔离性</strong>：每个子 Agent 有独立的上下文和工具集，互不污染</li>
+<li><strong>异步性</strong>：文章生成等耗时任务可后台运行，不阻塞学生对话</li>
+<li><strong>专注性</strong>：编排者保持轻量（只做 5 件具体的事），不会被复杂逻辑拖垮</li>
+</ul>
+</section>
+
+<section>
+<h2>2. 核心概念：4 层架构拆解</h2>
+
+<p>LearnMate 的系统架构可抽象为 4 个清晰的层次，从顶层的学生交互到底层的数据持久化：</p>
+
+<pre>
+┌─────────────────────────────────────────────────────┐
+│  ① <strong>编排层</strong> (Orchestrator Layer)                   │
+│     pi Agent — CLAUDE.md + SKILL.md                  │
+│     职责：意图识别、调度 spawn、结果提炼               │
+├─────────────────────────────────────────────────────┤
+│  ② <strong>子 Agent 层</strong> (Subagent Layer)                  │
+│     knowledge-search / article-generator /           │
+│     card-generator / quiz-generator                  │
+│     职责：执行具体任务（搜索、生成、制卡）              │
+├─────────────────────────────────────────────────────┤
+│  ③ <strong>后端层</strong> (Backend Layer)                       │
+│     Python FastAPI + SQLite + FSRS Scheduler         │
+│     职责：API 服务、数据持久化、间隔重复调度            │
+├─────────────────────────────────────────────────────┤
+│  ④ <strong>前端层</strong> (Frontend Layer)                      │
+│     card.html / review.html (浏览器) + style.css      │
+│     职责：资料阅读、闪卡复习                           │
+└─────────────────────────────────────────────────────┘</pre>
+
+<h3>2.1 编排层 — Orchestrator</h3>
+
+<p>编排层由 <code>CLAUDE.md</code> 和 <code>skills/main/SKILL.md</code> 定义。它是整个系统的"大脑"，但故意保持极简。编排者严格遵守以下 <strong>铁律</strong>：</p>
+
+<ol>
+<li><strong>知识问题必须 spawn <code>knowledge-search</code></strong>，绝不使用训练数据回答</li>
+<li><strong>每次知识问题后自动 spawn <code>article-generator</code></strong>，不询问、不等待确认</li>
+<li>学生说"做卡片" → spawn <code>card-generator</code></li>
+<li>学生说"出题" → spawn <code>quiz-generator</code></li>
+<li>学生说"复习/浏览" → 直接调对应的 TS 扩展工具</li>
+</ol>
+
+<p>编排者自己<strong>只做 5 件事</strong>：</p>
+
+<table>
+<tr><th>操作</th><th>工具名</th><th>说明</th></tr>
+<tr><td>浏览素材</td><td><code>browse_materials</code></td><td>列出 <code>~/.learnmate/materials/</code> 所有 HTML 资料</td></tr>
+<tr><td>打开卡片</td><td><code>open_card</code></td><td>在浏览器打开指定素材</td></tr>
+<tr><td>检查待复习</td><td><code>check_reviews</code></td><td>查询 FSRS 队列中的 due items</td></tr>
+<tr><td>提交复习</td><td><code>review_item</code></td><td>提交 0-5 评分到 FSRS 调度器</td></tr>
+<tr><td>快速单卡</td><td><code>curl POST /cards</code></td><td>学生说"就加这一张卡"时直接创建</td></tr>
+</table>
+
+<h3>2.2 子 Agent 层 — pi-subagents</h3>
+
+<p>子 Agent 通过 <a href="https://github.com/nicobailon/pi-subagents">pi-subagents</a> 框架注册和调度。每个子 Agent 定义为一个 <code>.md</code> 文件，存放在 <code>.pi/agents/</code> 目录下：</p>
+
+<table>
+<tr><th>子 Agent</th><th>模式</th><th>工具</th><th>上下文继承</th><th>核心产出</th></tr>
+<tr><td><code>knowledge-search</code></td><td>Explore</td><td>read, write, bash, grep, web_fetch, batch_web_fetch</td><td>否（独立 session）</td><td>结构化摘要 + wiki 写入</td></tr>
+<tr><td><code>article-generator</code></td><td>general-purpose</td><td>read, write, bash, grep, web_fetch, batch_web_fetch</td><td>否</td><td><code>materials/*.html</code> + wiki 摘要</td></tr>
+<tr><td><code>card-generator</code></td><td>general-purpose</td><td>read, bash, grep</td><td>否</td><td>3-5 张卡片 POST /cards</td></tr>
+</table>
+
+<p>它们<strong>不继承父 Agent 的上下文</strong>，这保证了隔离性——搜索 Agent 不会把 Tavily 的 raw JSON dump 到学生对话中，文章生成 Agent 不会干扰正在进行的复习流程。</p>
+
+<h3>2.3 后端层 — FastAPI + SQLite + FSRS</h3>
+
+<p>Python 后端由 4 个模块组成：</p>
+
+<table>
+<tr><th>模块</th><th>文件</th><th>职责</th></tr>
+<tr><td>API 路由</td><td><code>server.py</code></td><td>9 个 REST 端点，CORS 全开，静态文件挂载</td></tr>
+<tr><td>存储层</td><td><code>store.py</code></td><td>SQLite (WAL 模式, 6 张表) + 文件系统 (materials + wiki)</td></tr>
+<tr><td>间隔重复</td><td><code>sm2.py</code></td><td>基于 py-fsrs v6.0+ 的 FSRS 调度器</td></tr>
+<tr><td>网络搜索</td><td><code>tavily_search.py</code></td><td>Tavily CLI 封装，输出 JSON</td></tr>
+</table>
+
+<p>后端暴露的 9 个端点覆盖了完整的学习闭环：</p>
+<pre>
+GET  /materials       # 列出所有 HTML 资料
+GET  /card/{file}     # 返回单篇资料 HTML
+GET  /review/due      # 今日待复习卡片
+POST /review/submit   # 提交复习评分
+POST /cards           # 创建一张卡片
+GET  /cards           # 列出所有卡片
+POST /tasks           # 创建后台任务
+GET  /tasks/pending   # 待处理任务列表
+PUT  /tasks/{id}      # 更新任务状态
+GET  /dashboard       # 学习统计面板</pre>
+
+<h3>2.4 前端层 — Web 浏览器</h3>
+
+<p>两个静态 HTML 页面：</p>
+<ul>
+<li><strong><code>card.html</code></strong> — 资料阅读器，iframe 内嵌文章（含 MathJax LaTeX 渲染），侧边栏可快速创建卡片</li>
+<li><strong><code>review.html</code></strong> — 复习界面，翻牌交互（正面问题→背面答案+评分），0-5 按钮提交</li>
+</ul>
+
+<p>前端通过 HTTP API 直接与后端通信，完全不经过编排者。这确保了即使 pi Agent 离线，学习和复习功能仍可独立使用。</p>
+</section>
+
+<section>
+<h2>3. 深入理解</h2>
+
+<h3>3.1 编排者铁律 — 为什么如此严格？</h3>
+
+<p>编排者的铁律看似死板，其实背后有深刻的工程考量：</p>
+
+<blockquote>
+<strong>铁律 1：</strong>"收到知识问题 → 立即 spawn <code>knowledge-search</code>，等待结果，提炼回复。绝不使用训练数据。"<br>
+<strong>铁律 2：</strong>"回复学生后，立即 spawn <code>article-generator</code>，生成 HTML 学习资料。不询问学生，不等待确认。"
+</blockquote>
+
+<p>这解决了 AI 助手的两个经典问题：<strong>知识时效性</strong>（LLM 训练数据可能过时）和 <strong>主动性</strong>（AI 应该主动准备学习资料，而不是等学生提要求）。将"搜索"和"生成"分离成两个子 Agent 还有一个额外好处：搜索 Agent 返回摘要（快速回应学生），文章生成 Agent 随后产出完整资料（深度内容），两者并行不悖。</p>
+
+<h3>3.2 搜索 4-pass 流程</h3>
+
+<p><code>knowledge-search</code> 子 Agent 的搜索并非简单调一个 API，而是<strong>四级递进搜索</strong>：</p>
+
+<div class="flow-box">Pass 0: 本地 Wiki</div>
+<div class="arrow">↓</div>
+<div class="flow-box">Pass 1: Web 搜索（Tavily → batch_web_fetch）</div>
+<div class="arrow">↓</div>
+<div class="flow-box">Pass 2: 本地资料库（GET /materials）</div>
+<div class="arrow">↓</div>
+<div class="flow-box">Pass 3: 卡片库（GET /cards）</div>
+
+<p><strong>Pass 0</strong> 使用 <code>grep -rli "{query}" ~/.learnmate/wiki/</code> 快速检索本地知识库。如果已存在相关条目且内容充分，直接返回摘要，跳过所有外部搜索——这是系统最重要的缓存机制。</p>
+
+<p><strong>Pass 1</strong> 通过 Tavily API 进行 web 搜索，获取 URL 列表后用 <code>batch_web_fetch</code> 批量提取正文（Markdown 格式）。Tavily 的 advanced 模式还提供 AI 摘要。</p>
+
+<p><strong>Pass 2</strong> 检查本地 <code>materials/*.html</code> 中是否已有相关文章，避免重复生成。</p>
+
+<p><strong>Pass 3</strong> 检查 <code>/cards</code> 中已有闪卡，确保新的制卡任务不会重复。</p>
+
+<p>最终输出包括：一份结构化摘要（传给编排者，提炼为 ≤3 句回复）、一份写入 <code>wiki/*.md</code> 的完整知识条目（供后续 Agent 共享）、以及所有收集的 URL 和参考资料。</p>
+
+<h3>3.3 FSRS 调度机制</h3>
+
+<p>FSRS（Free Spaced Repetition Scheduler）是 LearnMate 的"记忆引擎"。它用 <strong>DSR 三要素</strong> 描述每一段记忆的状态：</p>
+
+<table>
+<tr><th>变量</th><th>符号</th><th>范围</th><th>含义</th></tr>
+<tr><td>难度 (Difficulty)</td><td>$D$</td><td>$[1, 10]$</td><td>材料的内在难度，越大越难巩固</td></tr>
+<tr><td>稳定性 (Stability)</td><td>$S$</td><td>$\geq 0$ 天</td><td>记忆巩固程度，$R$ 从 $100\%$ 降到 $90\%$ 所需天数</td></tr>
+<tr><td>可提取性 (Retrievability)</td><td>$R$</td><td>$[0, 1]$</td><td>当前能成功回忆的概率</td></tr>
+</table>
+
+<p>遗忘曲线使用幂函数建模（FSRS-6）：</p>
+
+$$R(t,S) = (1 + \text{factor} \cdot t/S)^{-w_{20}}$$
+
+<p>其中 $\text{factor} = 0.9^{-1/w_{20}} - 1$ 确保 $R(S,S) = 90\%$，$w_{20} \in [0.1, 0.8]$ 是个性化参数。</p>
+
+<p><strong>评分映射</strong>（学生 0-5 → FSRS Rating）：</p>
+
+<table>
+<tr><th>学生评分</th><th>FSRS Rating</th><th>调度效果</th><th>下轮复习语义</th></tr>
+<tr><td>0-1</td><td>Again</td><td>重置间隔，重新开始</td><td>"今天"</td></tr>
+<tr><td>2</td><td>Hard</td><td>缩短间隔</td><td>"N 天后"</td></tr>
+<tr><td>3</td><td>Good</td><td>正常延长</td><td>"N 天/周后"</td></tr>
+<tr><td>4-5</td><td>Easy</td><td>大幅延长</td><td>"N 周/月后"</td></tr>
+</table>
+
+<p>目标记忆率设为 <strong>90%</strong>（<code>desired_retention=0.9</code>），这意味着系统调度复习的时刻，恰好是你有 90% 概率回忆起来的时机——既不会太早（浪费效率）也不会太晚（已经遗忘）。</p>
+
+<p><strong>复习流水线</strong> <code>process_review(card_id, quality)</code> 的内部步骤：</p>
+
+<ol>
+<li><code>store.get_fsrs_card(card_id)</code> → 从 SQLite 读取 Card 对象</li>
+<li><code>_to_rating(quality)</code> → 将 0-5 映射为 FSRS Rating 枚举</li>
+<li><code>scheduler.review_card(card, rating)</code> → FSRS 计算新 $S$, $D$, $R$ 和下轮复习时间</li>
+<li><code>store.save_fsrs_card()</code> → 更新 SQLite 中的 fsrs_state 表</li>
+<li><code>store.log_activity()</code> → 记录到 activity_log</li>
+</ol>
+
+<h3>3.4 三层存储策略</h3>
+
+<p>LearnMate 将存储分为三个层级，各有不同的索引方式和用途：</p>
+
+<table>
+<tr><th>层级</th><th>路径</th><th>用途</th><th>索引方式</th></tr>
+<tr><td>知识库</td><td><code>~/.learnmate/wiki/*.md</code></td><td>Agent 间共享语义知识</td><td><code>[[wikilink]]</code> 反链 + grep 全文搜索</td></tr>
+<tr><td>学习资料</td><td><code>~/.learnmate/materials/*.html</code></td><td>学生阅读的渲染式文章</td><td>文件名 + 文件系统浏览</td></tr>
+<tr><td>卡片调度</td><td><code>~/.learnmate/knowledge.db</code> (SQLite)</td><td>卡片内容 + FSRS 状态 + 活动日志</td><td>SQL 索引（WAL 模式）</td></tr>
+</table>
+
+<p>这种分层设计的精妙之处：</p>
+<ul>
+<li><strong>wiki 可 grep</strong>：子 Agent 不需要复杂查询，一条 <code>grep -rli</code> 就能快速确认知识是否存在</li>
+<li><strong>materials 可渲染</strong>：HTML 文件可直接被浏览器 iframe 加载，无需后端渲染</li>
+<li><strong>DB 只存结构化数据</strong>：卡片内容、FSRS 时间状态、活动日志需要精确的 SQL 操作，不适合文件系统</li>
+</ul>
+</section>
+
+<section>
+<h2>4. 应用与联系</h2>
+
+<h3>4.1 完整工作流示例</h3>
+
+<p><strong>场景：学生问"什么是贝叶斯定理？"</strong></p>
+
+<div class="flow-box">[学生] "什么是贝叶斯定理？"</div>
+<div class="arrow">↓ 编排者意图识别</div>
+<div class="flow-box">[编排者] spawn knowledge-search("贝叶斯定理，关注公式推导、直观理解、常见应用")</div>
+<div class="arrow">↓ 4-pass 搜索</div>
+<div class="flow-box" style="margin-left:1rem">
+  Pass 0: grep -rli "贝叶斯" ~/.learnmate/wiki/ — 无缓存<br>
+  Pass 1: tavily-search "贝叶斯定理" → batch_web_fetch → 提取正文<br>
+  Pass 2: curl GET /materials — 无已有资料<br>
+  Pass 3: curl GET /cards — 无已有卡片<br>
+  → 写入 ~/.learnmate/wiki/贝叶斯定理.md
+</div>
+<div class="arrow">↓ 返回结构化摘要</div>
+<div class="flow-box">[编排者] 提炼回复（≤3句）:<br>
+  "贝叶斯定理描述了后验概率与先验概率的关系：<br>
+  $P(A|B) = \frac{P(B|A)P(A)}{P(B)}$。"</div>
+<div class="arrow">↓ 自动 spawn（不询问）</div>
+<div class="flow-box">[编排者] spawn article-generator("主题：贝叶斯定理，概念：先验/后验/似然/归一化")<br>
+  → 告知学生："学习资料后台生成中……"</div>
+<div class="arrow">↓ 后台异步生成</div>
+<div class="flow-box">[article-generator] 深度研究 → 写HTML → 保存到 materials/贝叶斯定理.html<br>
+  → 更新 wiki/贝叶斯定理.md → POST /tasks 标记完成</div>
+
+<p>之后学生可以：浏览材料（<code>browse_materials</code>）→ 打开阅读（<code>open_card</code>）→ 制作闪卡（spawn <code>card-generator</code>）→ 日常复习（<code>check_reviews</code> + <code>review_item</code>）。</p>
+
+<h3>4.2 配置与启动方式</h3>
+
+<p><strong>统一启动</strong>（一条命令启动全部）：</p>
+
+<pre>uv run python start.py
+# 自动执行：
+#   1. uv run python python/server.py  → FastAPI 后端 (端口 8899)
+#   2. npx pi --extension extensions/... → pi Agent TUI 终端
+#   3. webbrowser.open → 浏览器打开 card.html</pre>
+
+<p><strong>环境变量</strong>（在 <code>.env</code> 文件中设置）：</p>
+
+<table>
+<tr><th>变量</th><th>必须</th><th>默认值</th><th>说明</th></tr>
+<tr><td><code>ANTHROPIC_API_KEY</code></td><td>是</td><td>—</td><td>pi Agent 的 LLM 密钥</td></tr>
+<tr><td><code>TAVILY_API_KEY</code></td><td>否</td><td>—</td><td>启用 Web 搜索</td></tr>
+<tr><td><code>LEARNMATE_PORT</code></td><td>否</td><td>8899</td><td>API 端口</td></tr>
+<tr><td><code>LEARNMATE_DATA</code></td><td>否</td><td><code>~/.learnmate</code></td><td>数据目录</td></tr>
+</table>
+
+<h3>4.3 依赖关系全景</h3>
+
+<p>整个系统的依赖关系像一个<strong>有向无环图</strong>：</p>
+
+<pre>
+┌──────────────┐    ┌──────────────┐    ┌──────────────┐
+│  pi (npm)    │    │  uv (Python) │    │   浏览器     │
+│  @earendil-  │    │  fastapi     │    │  (原生)      │
+│  works/pi-ai │    │  fsrs>=6.0  │    └──────┬───────┘
+│  pi-coding-  │    │  sqlite3    │           │
+│  agent       │    │  tavily     │           │
+└──────┬───────┘    └──────┬───────┘           │
+       │                   │                   │
+       ▼                   ▼                   ▼
+┌─────────────────────────────────────────────────────┐
+│               ~/.learnmate/ 数据目录                  │
+│  ├── wiki/*.md              Agent 知识库              │
+│  ├── materials/*.html       学习资料                  │
+│  └── knowledge.db           SQLite 数据库             │
+└─────────────────────────────────────────────────────┘</pre>
+
+<p><strong>关键依赖说明</strong>：</p>
+<ul>
+<li><strong>pi agent 框架</strong>（npm 包 <code>@earendil-works/pi-ai</code> + <code>pi-coding-agent</code>）提供了 <code>spawn</code> 子 Agent 的能力和 <code>defineTool</code> 注册 TS 扩展的能力</li>
+<li><strong>py-fsrs</strong>（<code>pip install fsrs>=6.0.0</code>）提供了 FSRS 核心算法（<code>Scheduler</code>, <code>Card</code>, <code>Rating</code>）</li>
+<li><strong>SQLite WAL 模式</strong> 支持并发读写，适合子 Agent 和 TS 扩展同时访问数据库</li>
+<li><strong>TS 扩展</strong> 通过 HTTP 调用 Python 后端，两者完全不共享内存空间</li>
+</ul>
+
+<h3>4.4 与经典模式的联系</h3>
+
+<p>LearnMate 的架构设计借鉴了多个成熟的系统模式：</p>
+<ul>
+<li><strong>编排者模式</strong> — 类似 Kubernetes 中的 Controller 或微服务中的 API Gateway，上层只做路由和聚合，下层专注业务</li>
+<li><strong>4 层架构</strong> — 类似传统 Web 应用的 MVC 分层，但将 Controller 替换为 AI Agent，View 替换为浏览器</li>
+<li><strong>FSRS 间隔重复</strong> — 源自认知心理学中的"间隔效应"（Spacing Effect），已被 Anki 等工具大规模验证</li>
+<li><strong>三层存储</strong> — 混合使用文件系统和数据库，类似 Git 的"松散对象 + 包文件"策略</li>
+<li><strong>pi-subagents</strong> — 借鉴了分布式系统中的"进程 fork"概念，每个子 Agent 是一个独立的 "轻量进程"</li>
+</ul>
+
+<p class="footnote">LearnMate v0.2.0 | 源码: <code>D:\pi_il\pi_learnmate</code> | 数据目录: <code>~/.learnmate/</code></p>
+</section>
+</article></body></html>

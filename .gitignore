@@ -1,0 +1,23 @@
+# uv
+.venv/
+__pycache__/
+*.pyc
+.python-version
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+
+# Env
+.env
+
+# Node
+node_modules/
+web/dist/
+
+# Data
+*.db

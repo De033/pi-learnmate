@@ -1,0 +1,19 @@
+[project]
+name = "learnmate"
+version = "0.1.0"
+description = "LearnMate — AI 自适应学习助手 Python 后端"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.136.3",
+    "fsrs>=6.3.1",
+    "pydantic>=2.13.4",
+    "python-dotenv>=1.2.2",
+    "tavily-python>=0.7.25",
+    "uvicorn>=0.48.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.0.3",
+]

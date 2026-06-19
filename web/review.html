@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>复习 — LearnMate</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .tab-bar { display:flex; gap:0; border-bottom:1px solid var(--border); margin-bottom:1.5rem }
+  .tab-bar button { padding:.5rem 1.2rem; border:none; background:none; font-family:'LXGW WenKai',serif; font-size:.95rem; color:var(--ink-muted); cursor:pointer; border-bottom:2px solid transparent; transition:all .15s }
+  .tab-bar button.active { color:var(--ink); border-bottom-color:var(--accent) }
+  .tab-panel { display:none }
+  .tab-panel.active { display:block }
+  .stat-card { text-align:center; padding:1.2rem .5rem }
+  .stat-card .num { font-size:2rem; font-weight:700; color:var(--accent-dk) }
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <span class="topnav-brand">LearnMate</span>
+  <a href="card.html">阅读</a>
+  <a href="review.html" class="active">复习</a>
+</nav>
+<div class="layout">
+  <div class="main-col" id="main"><div class="loading">加载中…</div></div>
+  <aside class="side-col">
+    <h4>评分标准</h4>
+    <ul><li><strong>0</strong> 完全忘记</li><li><strong>1</strong> 严重遗忘</li><li><strong>2</strong> 有些记得</li><li><strong>3</strong> 基本记得</li><li><strong>4</strong> 较熟练</li><li><strong>5</strong> 完美</li></ul>
+  </aside>
+</div>
+<script>
+var API=location.origin,main=document.getElementById('main');
+init();
+function init(){
+  main.innerHTML='<h1>复习</h1>'+
+    '<div class="tab-bar">'+
+      '<button class="active" onclick="switchTab(\'progress\')">学习概览</button>'+
+      '<button onclick="switchTab(\'cards\')">卡片</button>'+
+    '</div>'+
+    '<div class="tab-panel active" id="tab-progress"><div class="loading">加载中…</div></div>'+
+    '<div class="tab-panel" id="tab-cards"><div class="loading">加载中…</div></div>';
+  loadProgress();
+  loadCards();
+}
+function switchTab(name){
+  var btns=document.querySelectorAll('.tab-bar button');
+  btns[0].classList.toggle('active',name==='progress');
+  btns[1].classList.toggle('active',name==='cards');
+  document.querySelectorAll('.tab-panel').forEach(function(p){
+    p.classList.toggle('active',p.id==='tab-'+name);
+  });
+}
+
+// ── fetch helper ──
+function apiFetch(url, opts) {
+  opts = opts || {};
+  var timeout = opts.timeout || 10000;
+  var ctrl = new AbortController();
+  var timer = setTimeout(function(){ctrl.abort()}, timeout);
+  var fetchOpts = {signal: ctrl.signal};
+  if (opts.method) fetchOpts.method = opts.method;
+  if (opts.body) fetchOpts.body = opts.body;
+  if (opts.headers) fetchOpts.headers = opts.headers;
+  return fetch(url, fetchOpts).then(function(r){
+    clearTimeout(timer);
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    return r.json();
+  }).catch(function(e){
+    clearTimeout(timer);
+    if (e.name === 'AbortError') throw new Error('请求超时，请检查 API 是否运行');
+    throw e;
+  });
+}
+
+function showError(el, e) {
+  el.innerHTML = '<div class="error-message">加载失败: '+esc(e.message)+'<br><a href="#" onclick="location.reload()">重试</a></div>';
+}
+
+// ── Progress tab ──
+function loadProgress(){
+  var el=document.getElementById('tab-progress');
+  apiFetch(API+'/dashboard').then(function(d){
+    var html='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-bottom:1.5rem">'+
+      '<div class="card stat-card"><div class="num">'+d.total_cards+'</div><p class="muted">总卡片</p></div>'+
+      '<div class="card stat-card"><div class="num">'+d.due_reviews+'</div><p class="muted">待复习</p></div>'+
+      '<div class="card stat-card"><div class="num">'+d.total_materials+'</div><p class="muted">资料数</p></div>'+
+    '</div>';
+    html+='<p class="muted" style="text-align:center">前往<a href="card.html">阅读页</a>浏览资料、制作卡片</p>';
+    el.innerHTML=html;
+  }).catch(function(e){showError(el, e)});
+}
+
+// ── Cards tab ──
+var allCards = [];
+
+function loadCards(){
+  var el=document.getElementById('tab-cards');
+  Promise.all([
+    apiFetch(API+'/cards').catch(function(){return {items:[]}}),
+    apiFetch(API+'/review/due?limit=20').catch(function(){return {items:[],due_count:0}})
+  ]).then(function(results){
+    var cards=results[0].items||[];
+    var due=results[1];
+    allCards = cards;
+
+    if (!due.items||!due.items.length){
+      el.innerHTML='<p class="muted">暂无待复习卡片。在<a href="card.html">阅读</a>页侧边栏制作卡片。</p>';return;
+    }
+
+    var html='<p class="muted mb">待复习: '+due.due_count+' 项</p>';
+    due.items.forEach(function(item,i){
+      var card = cards.find(function(c){return c.id === item.review_id}) || {};
+      var q = card.question || item.concept;
+      var a = card.answer || '';
+
+      html+='<div class="card flashcard" id="item-'+i+'" style="cursor:pointer;user-select:none">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center">'+
+          '<strong>'+esc(item.concept)+'</strong>'+
+          '<span class="muted">阶段 '+item.sm2_stage+' · '+item.days_since_last+' 天前</span>'+
+        '</div>'+
+        '<div class="fc-front" id="front-'+i+'" style="padding:1rem 0;font-size:1.05rem;text-align:center">'+
+          esc(q)+
+        '</div>'+
+        '<div class="fc-back" id="back-'+i+'" style="display:none;padding:1rem 0;text-align:center">'+
+          '<div style="font-size:1.1rem;color:var(--accent-dk);margin-bottom:.8rem">'+esc(a)+'</div>'+
+          '<div class="rating-row" style="justify-content:center">'+
+            [0,1,2,3,4,5].map(function(qq){return '<button class="rating-btn" onclick="event.stopPropagation();rate(\''+esc(item.review_id)+'\','+qq+','+i+')">'+qq+'</button>'}).join('')+
+          '</div>'+
+          '<div id="result-'+i+'" style="margin-top:.5rem"></div>'+
+        '</div>'+
+        '<p class="muted" style="text-align:center;font-size:.75rem">点击翻转 · 回忆后评分</p>'+
+      '</div>';
+    });
+    el.innerHTML=html;
+
+    due.items.forEach(function(item,i){
+      document.getElementById('item-'+i).addEventListener('click', function(){
+        var front=document.getElementById('front-'+i);
+        var back=document.getElementById('back-'+i);
+        if(back.style.display==='none'){
+          front.style.display='none';
+          back.style.display='block';
+        } else {
+          front.style.display='block';
+          back.style.display='none';
+        }
+      });
+    });
+  }).catch(function(e){showError(el, e)});
+}
+
+function rate(rid,q,idx){
+  apiFetch(API+'/review/submit',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({review_id:rid,quality:q})
+  }).then(function(d){
+    document.getElementById('result-'+idx).innerHTML='<div class="review-result" style="text-align:center"><strong>'+q+':</strong> '+esc(d.message)+'<br>'+esc(d.next_review)+'</div>';
+    document.querySelectorAll('#item-'+idx+' .rating-btn').forEach(function(b){b.disabled=true});
+  }).catch(function(e){
+    document.getElementById('result-'+idx).innerHTML='<span class="error-message">提交失败: '+esc(e.message)+'</span>';
+  });
+}
+
+function esc(s){var d=document.createElement('div');d.textContent=String(s);return d.innerHTML}
+</script>
+</body>
+</html>
